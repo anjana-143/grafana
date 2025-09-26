@@ -12,63 +12,77 @@ import (
 	"github.com/fatih/color"
 )
 
+// Whitelist of allowed subcommands that may be proxied to the grafana binary.
+// This prevents untrusted callers from making the CLI execute arbitrary binaries.
+var allowedSubcommands = map[string]bool{
+    "server": true,
+    "cli":    true,
+    // add other known safe subcommands here if needed
+}
+
 func RunGrafanaCmd(subCmd string) int {
-	curr, err := os.Executable()
-	if err != nil {
-		fmt.Println("Error locating executable:", err)
-		return 1
-	}
+    // Validate the requested subcommand against the whitelist.
+    if !allowedSubcommands[subCmd] {
+        fmt.Printf("Disallowed subcommand: %s\n", subCmd)
+        return 1
+    }
 
-	switch filepath.Base(curr) {
-	case "grafana-server":
-		fmt.Printf("%s: %s\n", color.RedString("Deprecation warning"), "The standalone 'grafana-server' program is deprecated and will be removed in the future. Please update all uses of 'grafana-server' to 'grafana server'")
-	case "grafana-cli":
-		fmt.Printf("%s: %s\n", color.RedString("Deprecation warning"), "The standalone 'grafana-cli' program is deprecated and will be removed in the future. Please update all uses of 'grafana-cli' to 'grafana cli'")
-	}
+    curr, err := os.Executable()
+    if err != nil {
+        fmt.Println("Error locating executable:", err)
+        return 1
+    }
 
-	executable := "grafana"
-	if runtime.GOOS == "windows" {
-		executable += ".exe"
-	}
+    switch filepath.Base(curr) {
+    case "grafana-server":
+        fmt.Printf("%s: %s\n", color.RedString("Deprecation warning"), "The standalone 'grafana-server' program is deprecated and will be removed in the future. Please update all uses of 'grafana-server' to 'grafana server'")
+    case "grafana-cli":
+        fmt.Printf("%s: %s\n", color.RedString("Deprecation warning"), "The standalone 'grafana-cli' program is deprecated and will be removed in the future. Please update all uses of 'grafana-cli' to 'grafana cli'")
+    }
 
-	binary := filepath.Join(filepath.Dir(filepath.Clean(curr)), executable)
-	if _, err := os.Stat(binary); err != nil {
-		binary, err = exec.LookPath(executable)
-		if err != nil {
-			fmt.Printf("Error locating %s: %s\n", executable, err)
-			return 1
-		}
-	}
+    executable := "grafana"
+    if runtime.GOOS == "windows" {
+        executable += ".exe"
+    }
 
-	// windows doesn't support syscall.Exec so we just run the main binary as a command
-	if runtime.GOOS == "windows" {
-		// bypassing gosec G204 because we need to build the command programmatically
-		// nolint:gosec
-		cmd := exec.Command(binary, append([]string{subCmd}, os.Args[1:]...)...)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		cmd.Stdin = os.Stdin
-		cmd.Env = os.Environ()
-		err := cmd.Run()
-		if err == nil {
-			return 0
-		}
-		var exitError *exec.ExitError
-		if errors.As(err, &exitError) {
-			return exitError.ExitCode()
-		}
-		return 1
-	}
+    binary := filepath.Join(filepath.Dir(filepath.Clean(curr)), executable)
+    if _, err := os.Stat(binary); err != nil {
+        binary, err = exec.LookPath(executable)
+        if err != nil {
+            fmt.Printf("Error locating %s: %s\n", executable, err)
+            return 1
+        }
+    }
 
-	args := append([]string{"grafana", subCmd}, os.Args[1:]...)
+    // windows doesn't support syscall.Exec so we just run the main binary as a command
+    if runtime.GOOS == "windows" {
+        // bypassing gosec G204 because we need to build the command programmatically
+        // nolint:gosec
+        cmd := exec.Command(binary, append([]string{subCmd}, os.Args[1:]...)...)
+        cmd.Stdout = os.Stdout
+        cmd.Stderr = os.Stderr
+        cmd.Stdin = os.Stdin
+        cmd.Env = os.Environ()
+        err := cmd.Run()
+        if err == nil {
+            return 0
+        }
+        var exitError *exec.ExitError
+        if errors.As(err, &exitError) {
+            return exitError.ExitCode()
+        }
+        return 1
+    }
 
-	// bypassing gosec G204 because we need to build the command programmatically
-	// nolint:gosec
-	execErr := syscall.Exec(binary, args, os.Environ())
-	if execErr != nil {
-		fmt.Printf("Error running %s: %s\n", binary, execErr)
-		return 1
-	}
+    args := append([]string{"grafana", subCmd}, os.Args[1:]...)
 
-	return 0
+    // bypassing gosec G204 because we need to build the command programmatically
+    // nolint:gosec
+    execErr := syscall.Exec(binary, args, os.Environ())
+    if execErr != nil {
+        fmt.Printf("Error running %s: %s\n", binary, execErr)
+        return 1
+    }
+
+    return 0
 }
